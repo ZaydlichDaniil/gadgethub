@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}GadgetHub{% endblock %} — магазин аксесуарів</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header><div class="nav">
+  <a class="logo" href="/">Gadget<span>Hub</span></a>
+  <a class="l" href="/">Каталог</a>
+  {% if user %}<a class="l" href="/orders">Мої замовлення</a>{% endif %}
+  {% if user and user.role == 'admin' %}<a class="l" href="/admin">Адмін-панель</a>{% endif %}
+  <span class="sp"></span>
+  {% if user %}
+    <span class="badge">{{ user.username }} · {{ user.role }}</span>
+    <a class="l" href="/logout">Вийти</a>
+  {% else %}
+    <a class="l" href="/login">Увійти</a>
+    <a class="l" href="/register">Реєстрація</a>
+  {% endif %}
+</div></header>
+<main>{% block content %}{% endblock %}</main>
+<footer>GadgetHub © 2026 · навчальний проєкт · оплата LiqPay (тестовий режим)</footer>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Оплата{% endblock %}
+{% block content %}
+<h1>Оплата замовлення №{{ order_id }}</h1>
+<div class="card form">
+  <p>Товар: <b>{{ p.name }}</b></p>
+  <p>До сплати: <span class="price">{{ '%.2f'|format(amount) }} грн</span></p>
+  <div class="info">Оплата проходить на захищеній сторінці LiqPay (тестовий режим — гроші не списуються).</div>
+  <form method="POST" action="https://www.liqpay.ua/api/3/checkout" accept-charset="utf-8">
+    <input type="hidden" name="data" value="{{ data }}">
+    <input type="hidden" name="signature" value="{{ signature }}">
+    <button>Перейти до оплати LiqPay</button>
+  </form>
+</div>
+{% endblock %}

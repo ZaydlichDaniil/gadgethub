@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Замовлення №{{ o.id }}{% endblock %}
+{% block content %}
+<h1>Замовлення №{{ o.id }}</h1>
+<div class="card form">
+  <p>Покупець: <b>{{ o.username }}</b> ({{ o.email }})</p>
+  <p>Товар: <b>{{ o.product_name }}</b></p>
+  <p>Сума: <b>{{ '%.2f'|format(o.amount) }} грн</b></p>
+  <p>Адреса доставки: {{ o.address }}</p>
+  <p>Статус: <span class="st {{ o.status }}">{{ o.status }}</span></p>
+  <p>Створено: {{ o.created }}</p>
+  <a class="btn sec" href="/orders">← До замовлень</a>
+</div>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Адмін-панель{% endblock %}
+{% block content %}
+<h1>Адмін-панель</h1>
+<h3>Додати товар</h3>
+<form method="post" action="/admin/product/add" class="card" style="display:grid;grid-template-columns:2fr 3fr 1fr 1fr auto;gap:8px;align-items:center">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input name="name" placeholder="Назва" required>
+  <input name="description" placeholder="Опис" required>
+  <input name="price" placeholder="Ціна" required>
+  <input name="icon" placeholder="Іконка" value="📦">
+  <button>Додати</button>
+</form>
+<h3>Товари</h3>
+<table><tr><th>ID</th><th>Назва</th><th>Ціна</th><th></th></tr>
+{% for p in products %}<tr><td>{{ p.id }}</td><td>{{ p.icon }} {{ p.name }}</td><td>{{ p.price }}</td>
+<td><form method="post" action="/admin/product/delete/{{ p.id }}" style="margin:0"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn danger" style="padding:4px 10px">Видалити</button></form></td></tr>{% endfor %}
+</table>
+<h3>Замовлення</h3>
+<table><tr><th>№</th><th>Користувач</th><th>Товар</th><th>Сума</th><th>Статус</th><th>Дата</th></tr>
+{% for o in orders %}<tr><td><a href="/order/{{ o.id }}">{{ o.id }}</a></td><td>{{ o.user_id }}</td><td>{{ o.product_name }}</td>
+<td>{{ '%.2f'|format(o.amount) }}</td><td class="st {{ o.status }}">{{ o.status }}</td><td>{{ o.created }}</td></tr>
+{% else %}<tr><td colspan="6">Немає замовлень</td></tr>{% endfor %}</table>
+<h3>Користувачі</h3>
+<table><tr><th>ID</th><th>Логін</th><th>Email</th><th>Роль</th></tr>
+{% for u in users %}<tr><td>{{ u.id }}</td><td>{{ u.username }}</td><td>{{ u.email }}</td><td>{{ u.role }}</td></tr>{% endfor %}
+</table>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Каталог товарів</h1>
+<form class="search" method="get" action="/">
+  <input name="q" value="{{ q }}" placeholder="Пошук товару...">
+  <button>Знайти</button>
+</form>
+{% if q %}<p>Результати пошуку для: <b>{{ q }}</b></p>{% endif %}
+<div class="grid">
+{% for p in products %}
+  <div class="card prod">
+    <div class="ic">{{ p.icon }}</div>
+    <h3>{{ p.name }}</h3>
+    <p>{{ p.description }}</p>
+    <div class="row"><span class="price">{{ '%.0f'|format(p.price) }} грн</span>
+    <a class="btn" href="/product/{{ p.id }}">Детальніше</a></div>
+  </div>
+{% else %}
+  <p>Нічого не знайдено.</p>
+{% endfor %}
+</div>
+{% endblock %}

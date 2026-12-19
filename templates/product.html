@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}{{ p.name }}{% endblock %}
+{% block content %}
+<div class="two">
+  <div class="card prod">
+    <div class="ic" style="height:180px;font-size:90px">{{ p.icon }}</div>
+  </div>
+  <div>
+    <h1>{{ p.name }}</h1>
+    <p>{{ p.description }}</p>
+    <p class="price">{{ '%.0f'|format(p.price) }} грн</p>
+    {% if user %}
+    <form method="post" action="/buy/{{ p.id }}" class="form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="amount" value="{{ p.price }}">
+      <label>Адреса доставки (Нова пошта)</label>
+      <input name="address" required placeholder="м. Харків, відділення №1">
+      <button>Купити через LiqPay</button>
+    </form>
+    {% else %}
+    <p><a class="btn" href="/login?next=/product/{{ p.id }}">Увійдіть, щоб купити</a></p>
+    {% endif %}
+  </div>
+</div>
+<div class="card" style="margin-top:24px">
+  <h3 style="margin-top:0">Відгуки</h3>
+  {% if user %}
+  <form method="post" style="margin-bottom:12px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <textarea name="text" rows="3" required placeholder="Ваш відгук"></textarea>
+    <button style="margin-top:8px">Надіслати відгук</button>
+  </form>
+  {% endif %}
+  {% for r in reviews %}
+    <div class="review"><b>{{ r.username }}</b><small>{{ r.created }}</small><div>{{ r.text }}</div></div>
+  {% else %}<p>Ще немає відгуків.</p>{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Мої замовлення{% endblock %}
+{% block content %}
+<h1>Мої замовлення</h1>
+<table>
+<tr><th>№</th><th>Товар</th><th>Сума</th><th>Статус</th><th>Дата</th><th></th></tr>
+{% for o in orders %}
+<tr><td>{{ o.id }}</td><td>{{ o.product_name }}</td><td>{{ '%.2f'|format(o.amount) }} грн</td>
+<td class="st {{ o.status }}">{{ o.status }}</td><td>{{ o.created }}</td><td><a href="/order/{{ o.id }}">Деталі</a></td></tr>
+{% else %}<tr><td colspan="6">Замовлень ще немає.</td></tr>{% endfor %}
+</table>
+{% endblock %}
