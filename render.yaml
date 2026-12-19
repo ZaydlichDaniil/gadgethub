@@ -1,0 +1,23 @@
+# Конфігурація для безкоштовного хостингу на Render.com
+services:
+  - type: web
+    name: gadgethub
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT
+    envVars:
+      - key: FLASK_ENV
+        value: production
+      - key: SECRET_KEY
+        generateValue: true          # Render згенерує випадковий ключ
+      - key: ADMIN_PASSWORD
+        sync: false                   # ввести вручну в дашборді
+      - key: USER_PASSWORD
+        sync: false
+      - key: LIQPAY_PUBLIC_KEY
+        sync: false
+      - key: LIQPAY_PRIVATE_KEY
+        sync: false
+      - key: SITE_URL
+        sync: false                   # напр. https://gadgethub.onrender.com
