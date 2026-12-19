@@ -147,7 +147,9 @@ def admin_required(f):
 def security_headers(resp):
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
-    resp.headers["Referrer-Policy"] = "no-referrer"
+    # same-origin: Referer не витікає на сторонні сайти, але надсилається на власний домен
+    # (Flask-WTF на HTTPS перевіряє Referer як частину CSRF-захисту).
+    resp.headers["Referrer-Policy"] = "same-origin"
     resp.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self'; style-src 'self'; "
         "img-src 'self' data:; form-action 'self' https://secure.wayforpay.com; "
