@@ -2,9 +2,10 @@
 # ВЕРСІЯ 2 (після виправлень). Усунено всі вразливості першого пентесту.
 import os
 import json
-import base64
+import time
 import hashlib
 import hmac
+import urllib.request
 import sqlite3
 import secrets
 from datetime import datetime
@@ -12,7 +13,7 @@ from functools import wraps
 from urllib.parse import urlparse
 
 from flask import (Flask, render_template, request, redirect, session, url_for,
-                   g, abort, flash)
+                   g, abort, flash, jsonify)
 from werkzeug.security import generate_password_hash, check_password_hash
 from flask_wtf import CSRFProtect
 from flask_limiter import Limiter
@@ -35,8 +36,13 @@ limiter = Limiter(get_remote_address, app=app, default_limits=[])
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "shop.db")
 
-LIQPAY_PUBLIC = os.environ.get("LIQPAY_PUBLIC_KEY", "")
-LIQPAY_PRIVATE = os.environ.get("LIQPAY_PRIVATE_KEY", "")
+# Платіжна система WayForPay. За замовчуванням — публічний ТЕСТОВИЙ мерчант WayForPay
+# (дані з офіційної документації, реальні гроші не списуються). Для бойового режиму
+# власні merchantAccount/secretKey задаються змінними середовища.
+WFP_MERCHANT = os.environ.get("WAYFORPAY_MERCHANT", "test_merch_n1")
+WFP_SECRET = os.environ.get("WAYFORPAY_SECRET", "flk3409refn54t54t*FNJRET")
+WFP_PAY_URL = "https://secure.wayforpay.com/pay"
+WFP_API_URL = "https://api.wayforpay.com/api"
 SITE_URL = os.environ.get("SITE_URL", "http://127.0.0.1:5000")
 
 
@@ -70,8 +76,12 @@ def init_db():
     CREATE TABLE IF NOT EXISTS orders(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER, product_id INTEGER, product_name TEXT,
-        amount REAL, status TEXT, created TEXT, address TEXT);
+        amount REAL, status TEXT, created TEXT, address TEXT, pay_ref TEXT);
     """)
+    try:  # міграція старої БД
+        db.execute("ALTER TABLE orders ADD COLUMN pay_ref TEXT")
+    except sqlite3.OperationalError:
+        pass
     if db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
         # [T10] Початкові паролі беруться з оточення або генеруються й виводяться в лог один раз.
         admin_pw = os.environ.get("ADMIN_PASSWORD") or secrets.token_urlsafe(12)
@@ -140,7 +150,7 @@ def security_headers(resp):
     resp.headers["Referrer-Policy"] = "no-referrer"
     resp.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self'; style-src 'self'; "
-        "img-src 'self' data:; form-action 'self' https://www.liqpay.ua; "
+        "img-src 'self' data:; form-action 'self' https://secure.wayforpay.com; "
         "frame-ancestors 'none'; base-uri 'self'")
     resp.headers.pop("Server", None)
     return resp
@@ -161,15 +171,51 @@ def e500(e):
     return render_template("error.html", code=500, msg="Внутрішня помилка сервера"), 500
 
 
-# ---------------- LiqPay ----------------
-def liqpay_sign(data):
-    raw = (LIQPAY_PRIVATE + data + LIQPAY_PRIVATE).encode()
-    return base64.b64encode(hashlib.sha1(raw).digest()).decode()
+# ---------------- WayForPay ----------------
+def wfp_sign(*parts):
+    """HMAC-MD5 підпис WayForPay: значення через ';', ключ — secretKey мерчанта."""
+    msg = ";".join(str(p) for p in parts).encode("utf-8")
+    return hmac.new(WFP_SECRET.encode("utf-8"), msg, hashlib.md5).hexdigest()
 
 
-def liqpay_encode(params):
-    data = base64.b64encode(json.dumps(params).encode()).decode()
-    return data, liqpay_sign(data)
+def wfp_check_status(order_ref):
+    """[T13] Сервер сам запитує у WayForPay реальний статус платежу (server-to-server).
+    Повертає dict з відповіддю або None, якщо відповідь не пройшла перевірку підпису."""
+    body = json.dumps({
+        "transactionType": "CHECK_STATUS", "merchantAccount": WFP_MERCHANT,
+        "orderReference": order_ref, "apiVersion": 1,
+        "merchantSignature": wfp_sign(WFP_MERCHANT, order_ref),
+    }).encode()
+    req = urllib.request.Request(WFP_API_URL, data=body, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            info = json.loads(r.read().decode())
+    except Exception:
+        return None
+    expected = wfp_sign(info.get("merchantAccount", ""), info.get("orderReference", ""),
+                        info.get("amount", ""), info.get("currency", ""), info.get("authCode", ""),
+                        info.get("cardPan", ""), info.get("transactionStatus", ""), info.get("reasonCode", ""))
+    if not hmac.compare_digest(str(info.get("merchantSignature", "")), expected):
+        return None
+    return info
+
+
+def apply_payment(o, info):
+    """Оновлює статус замовлення за перевіреною відповіддю WayForPay (сума звіряється з БД)."""
+    if not info or info.get("orderReference") != o["pay_ref"]:
+        return False
+    try:
+        paid_amount = float(info.get("amount", 0))
+    except (TypeError, ValueError):
+        return False
+    if abs(paid_amount - float(o["amount"])) > 0.01 or info.get("currency") != "UAH":
+        return False
+    st = info.get("transactionStatus", "")
+    status = "paid" if st == "Approved" else ("declined" if st in ("Declined", "Expired") else "pending")
+    db = get_db()
+    db.execute("UPDATE orders SET status=? WHERE id=?", (status, o["id"]))
+    db.commit()
+    return status == "paid"
 
 
 # ---------------- сторінки ----------------
@@ -277,41 +323,66 @@ def buy(pid):
                       datetime.now().strftime("%d.%m.%Y %H:%M"), address))
     db.commit()
     order_id = cur.lastrowid
-    params = {
-        "version": 3, "public_key": LIQPAY_PUBLIC, "action": "pay",
-        "amount": amount, "currency": "UAH",
-        "description": "GadgetHub: " + p["name"],
-        "order_id": "gh-" + str(order_id), "sandbox": 1,
-        "result_url": SITE_URL + "/order/" + str(order_id),
-        "server_url": SITE_URL + "/pay/callback",
+    # Унікальний ідентифікатор платежу (зберігається в БД — callback приймається лише для нього).
+    order_ref = "GADGETHUB-%d-%s" % (order_id, secrets.token_hex(6))
+    db.execute("UPDATE orders SET pay_ref=? WHERE id=?", (order_ref, order_id))
+    db.commit()
+    domain = urlparse(SITE_URL).hostname or "localhost"
+    order_date = int(time.time())
+    amount_s = "%.2f" % amount
+    pname = "GadgetHub: " + p["name"]
+    fields = {
+        "merchantAccount": WFP_MERCHANT, "merchantAuthType": "SimpleSignature",
+        "merchantDomainName": domain, "orderReference": order_ref, "orderDate": order_date,
+        "amount": amount_s, "currency": "UAH",
+        "productName[]": pname, "productCount[]": 1, "productPrice[]": amount_s,
+        "returnUrl": SITE_URL + "/pay/return/" + str(order_id),
+        "serviceUrl": SITE_URL + "/pay/callback",
+        "language": "UA",
     }
-    data, sign = liqpay_encode(params)
-    return render_template("pay.html", data=data, signature=sign, p=p, amount=amount, order_id=order_id)
+    fields["merchantSignature"] = wfp_sign(WFP_MERCHANT, domain, order_ref, order_date,
+                                           amount_s, "UAH", pname, 1, amount_s)
+    return render_template("pay.html", fields=fields, action=WFP_PAY_URL, p=p, amount=amount,
+                           order_id=order_id)
 
 
-# [T14] Callback без CSRF-токена (зовнішній сервіс), але з обов'язковою перевіркою підпису.
+# [T14] serviceUrl викликає сервер WayForPay, тому CSRF-токена немає — замість нього
+# обов'язкова перевірка підпису + повторна перевірка статусу запитом до API WayForPay.
 @csrf.exempt
 @app.route("/pay/callback", methods=["POST"])
 def pay_callback():
-    data = request.form.get("data", "")
-    signature = request.form.get("signature", "")
-    # [T13] Перевірка підпису LiqPay — підроблений callback відхиляється.
-    if not LIQPAY_PRIVATE or not hmac.compare_digest(signature, liqpay_sign(data)):
-        abort(400)
     try:
-        info = json.loads(base64.b64decode(data))
-        order_id = int(str(info["order_id"]).replace("gh-", ""))
-    except (ValueError, KeyError, json.JSONDecodeError):
+        info = json.loads(request.get_data(as_text=True) or "{}")
+    except json.JSONDecodeError:
         abort(400)
-    db = get_db()
-    o = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
-    # [T13] Звіряємо суму з замовленням у БД.
-    if not o or abs(float(info.get("amount", 0)) - float(o["amount"])) > 0.01:
+    if not isinstance(info, dict):
         abort(400)
-    status = "paid" if info.get("status") in ("success", "sandbox") else str(info.get("status"))[:20]
-    db.execute("UPDATE orders SET status=? WHERE id=?", (status, order_id))
-    db.commit()
-    return "OK"
+    # [T13] Перевірка підпису callback — підроблений запит відхиляється.
+    expected = wfp_sign(info.get("merchantAccount", ""), info.get("orderReference", ""),
+                        info.get("amount", ""), info.get("currency", ""), info.get("authCode", ""),
+                        info.get("cardPan", ""), info.get("transactionStatus", ""), info.get("reasonCode", ""))
+    if not hmac.compare_digest(str(info.get("merchantSignature", "")), expected):
+        abort(400)
+    ref = str(info.get("orderReference", ""))
+    o = get_db().execute("SELECT * FROM orders WHERE pay_ref=?", (ref,)).fetchone()
+    if not o:
+        abort(400)
+    # [T13] Статусу з callback не довіряємо: підтверджуємо його прямим запитом до WayForPay.
+    apply_payment(o, wfp_check_status(ref))
+    now = int(time.time())
+    return jsonify({"orderReference": ref, "status": "accept", "time": now,
+                    "signature": wfp_sign(ref, "accept", now)})
+
+
+# Після оплати WayForPay повертає покупця POST-запитом на returnUrl.
+# Стан змінюється лише за перевіреною відповіддю API WayForPay, далі — редірект на замовлення.
+@csrf.exempt
+@app.route("/pay/return/<int:oid>", methods=["GET", "POST"])
+def pay_return(oid):
+    o = get_db().execute("SELECT * FROM orders WHERE id=?", (oid,)).fetchone()
+    if o and o["pay_ref"] and o["status"] != "paid":
+        apply_payment(o, wfp_check_status(o["pay_ref"]))
+    return redirect(url_for("order", oid=oid), code=303)
 
 
 @app.route("/orders")

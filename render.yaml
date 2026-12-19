@@ -15,9 +15,5 @@ services:
         sync: false                   # ввести вручну в дашборді
       - key: USER_PASSWORD
         sync: false
-      - key: LIQPAY_PUBLIC_KEY
-        sync: false
-      - key: LIQPAY_PRIVATE_KEY
-        sync: false
       - key: SITE_URL
         sync: false                   # напр. https://gadgethub.onrender.com

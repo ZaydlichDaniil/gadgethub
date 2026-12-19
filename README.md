@@ -1,7 +1,9 @@
-# GadgetHub — захищений інтернет-магазин (Flask + LiqPay)
+# GadgetHub — захищений інтернет-магазин (Flask + WayForPay)
 
 Навчальний проєкт: сайт з фронтендом і бекендом, двома ролями (user / admin),
-оплатою LiqPay, пройдений пентест і виправлення.
+оплатою через WayForPay, пройдений пентест і виправлення.
+
+Сайт: https://gadgethub-jfwj.onrender.com
 
 ## Локальний запуск
 
@@ -10,38 +12,37 @@ pip install -r requirements.txt
 export SECRET_KEY=$(python -c "import secrets;print(secrets.token_hex(32))")
 export ADMIN_PASSWORD='ваш-пароль-адміна'
 export USER_PASSWORD='ваш-пароль-користувача'
-export LIQPAY_PUBLIC_KEY='sandbox_i...'      # з кабінету LiqPay
-export LIQPAY_PRIVATE_KEY='sandbox_...'
 python app.py          # http://127.0.0.1:5000
 ```
 
 Облікові записи: `admin` і `user` (паролі — зі змінних середовища вище;
 якщо не задані, згенерований пароль друкується в консоль один раз під час першого старту).
 
-## Як отримати ключі LiqPay (тестовий режим)
+## Оплата WayForPay (тестовий режим)
 
-1. Зареєструватися на https://www.liqpay.ua та увійти.
-2. Створити компанію/мерчант → розділ **API** (Налаштування → Ключі).
-3. Скопіювати **Public key** і **Private key**. Для навчання вистачає sandbox —
-   у коді вже стоїть `"sandbox": 1`, гроші не списуються.
-4. Вписати ключі у змінні `LIQPAY_PUBLIC_KEY` / `LIQPAY_PRIVATE_KEY`.
+За замовчуванням використовується **публічний тестовий мерчант WayForPay**
+(`test_merch_n1`, дані з офіційної документації) — реєстрація не потрібна,
+реальні гроші не списуються. Для бойового режиму задайте власні
+`WAYFORPAY_MERCHANT` і `WAYFORPAY_SECRET` у змінних середовища.
+
+Схема оплати:
+1. `/buy/<id>` — сума береться з БД, формується підписана (HMAC-MD5) форма WayForPay.
+2. Покупець платить на `secure.wayforpay.com`.
+3. WayForPay надсилає callback на `/pay/callback` і повертає покупця на `/pay/return/<id>`.
+4. Статус «оплачено» ставиться **лише** після перевірки підпису і прямого запиту
+   `CHECK_STATUS` до API WayForPay зі звіркою суми та ідентифікатора платежу.
 
 ## Розгортання на Render.com (безкоштовно)
 
-1. Залити цю папку (`v2`) у публічний репозиторій на GitHub.
-2. На https://render.com → **New → Web Service** → під'єднати репозиторій.
-3. Render сам підхопить `render.yaml`. Інакше вручну:
-   - Build: `pip install -r requirements.txt`
-   - Start: `gunicorn app:app --bind 0.0.0.0:$PORT`
-4. У вкладці **Environment** додати змінні:
-   `ADMIN_PASSWORD`, `USER_PASSWORD`, `LIQPAY_PUBLIC_KEY`, `LIQPAY_PRIVATE_KEY`,
-   `SITE_URL` (напр. `https://gadgethub.onrender.com`), `FLASK_ENV=production`.
-   `SECRET_KEY` Render згенерує сам.
-5. Після деплою у LiqPay вказати `server_url` = `<SITE_URL>/pay/callback`.
+1. Публічний репозиторій GitHub → https://render.com → **New → Blueprint** → URL репозиторію.
+2. Render підхопить `render.yaml` (gunicorn, `SECRET_KEY` генерується автоматично).
+3. У **Environment** задати `ADMIN_PASSWORD`, `USER_PASSWORD`, `SITE_URL`
+   (напр. `https://gadgethub-jfwj.onrender.com`).
 
 Альтернатива — Railway або Fly.io; у комплекті є `Dockerfile` і `Procfile`.
 
 ## Що виправлено після пентесту
-Див. звіт `Звіт_пентест_GadgetHub.docx` (розділ 6). Коротко: параметризовані
-SQL-запити, екранування виводу + CSP, перевірка ролей і власника, scrypt-хеші
-паролів, перевірка підпису LiqPay, CSRF-токени, заголовки безпеки, rate limiting.
+Див. звіт (розділ 6). Коротко: параметризовані SQL-запити, екранування виводу + CSP,
+перевірка ролей і власника, scrypt-хеші паролів, перевірка підпису платежу та
+підтвердження статусу через API платіжної системи, CSRF-токени, заголовки безпеки,
+rate limiting.
